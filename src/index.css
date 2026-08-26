@@ -442,6 +442,19 @@ body {
   letter-spacing: 0.16em;
 }
 
+.viewport-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4b4b63;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
 .hud--tl {
   top: 12px;
   left: 14px;

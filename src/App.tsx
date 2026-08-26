@@ -1,9 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
 import { GraphCanvas } from './components/NodeGraph/GraphCanvas';
-import { SceneCanvas } from './components/Viewport3D/SceneConfig';
 import { compileGraphToGLSL } from './utils/shaderCompiler';
 import type { CompiledShaders } from './utils/shaderCompiler';
 import { createInitialGraph } from './utils/initialGraph';
+
+// The Three.js/post-processing bundle is heavy and purely visual — load it
+// asynchronously so the node editor paints immediately on first visit.
+const SceneCanvas = lazy(() =>
+  import('./components/Viewport3D/SceneConfig').then((m) => ({ default: m.SceneCanvas })),
+);
 
 export default function App() {
   // Seed graph is created once and shared by the editor state AND the
@@ -47,7 +52,9 @@ export default function App() {
         </section>
 
         <section className="panel panel--viewport">
-          <SceneCanvas shaders={shaders} />
+          <Suspense fallback={<div className="viewport-loading">INITIALISING GPU ···</div>}>
+            <SceneCanvas shaders={shaders} />
+          </Suspense>
           <div className="hud hud--tl">VIEWPORT · WEBGL2</div>
           <div className="hud hud--tr">ICOSAHEDRON ×64 · BLOOM + CA</div>
           <div className="hud hud--bl">DRAG ORBIT · SCROLL ZOOM</div>
