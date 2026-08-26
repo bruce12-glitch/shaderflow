@@ -89,7 +89,7 @@ describe('compileGraphToGLSL', () => {
     assert.ok(r.fragmentShader.includes('vec4(1.0, 0.0, 0.0, 1.0)'));
   });
 
-  it('emits prelude declarations before main in dependency order', () => {
+  it('emits declarations inside main() in dependency order', () => {
     const nodes = [
       mk('t', 'time'),
       mk('sin1', 'math', { operation: 'sin' }),
@@ -103,9 +103,29 @@ describe('compileGraphToGLSL', () => {
     ];
     const r = compileGraphToGLSL(nodes, edges);
 
+    const mainIdx = r.fragmentShader.indexOf('void main()');
     const sinIdx = r.fragmentShader.indexOf('float m_sin1');
     const mulIdx = r.fragmentShader.indexOf('float m_mul1');
-    const mainIdx = r.fragmentShader.indexOf('void main()');
-    assert.ok(sinIdx > -1 && mulIdx > sinIdx && mainIdx > mulIdx, 'topological order violated');
+
+    // GLSL rejects non-constant global initializers — every node variable
+    // referencing uniforms/attributes MUST be declared inside main().
+    assert.ok(mainIdx > -1 && sinIdx > mainIdx, 'declarations leaked to global scope');
+    assert.ok(mulIdx > sinIdx, 'topological order violated');
+
+    const usageIdx = r.fragmentShader.indexOf('(m_mul1)');
+    assert.ok(usageIdx > mulIdx, 'variable used before its declaration');
+  });
+
+  it('regression: noise prelude stays inside main(), not at global scope', () => {
+    const nodes = [
+      mk('n', 'noise', { scale: 2, speed: 1 }),
+      outputNode(),
+    ];
+    const edges = [edge('n', 'o', 'displacement')];
+    const r = compileGraphToGLSL(nodes, edges);
+
+    const mainIdx = r.vertexShader.indexOf('void main()');
+    const declIdx = r.vertexShader.indexOf('float n_n');
+    assert.ok(mainIdx > -1 && declIdx > mainIdx, 'snoise initializer references position/u_time — illegal at global scope');
   });
 });

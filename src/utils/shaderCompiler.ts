@@ -157,9 +157,15 @@ class StageCompiler {
     return this.usedNoise ? `\n${SIMPLEX_NOISE_CHUNK}\n` : '';
   }
 
-  /** Variable declarations produced while walking the graph, in dependency order. */
+  /**
+   * Variable declarations produced while walking the graph, in dependency
+   * order. Must be emitted INSIDE main() — the declarations reference
+   * uniforms/varyings/attributes, which GLSL forbids in global initializers.
+   */
   get preludeText(): string {
-    return this.prelude.length ? `${this.prelude.join('\n')}\n` : '';
+    return this.prelude.length
+      ? `${this.prelude.map((line) => `  ${line}`).join('\n')}\n`
+      : '';
   }
 
   private inputOf(nodeId: string, handle: string, visiting: Set<string>): Expr | null {
@@ -266,11 +272,11 @@ uniform float u_time;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying float vDisp;
-${vertexStage.noiseChunk}${vertexStage.preludeText}
+${vertexStage.noiseChunk}
 void main() {
   vUv = uv;
   vNormal = normalize(normalMatrix * normal);
-  float displacement = (${dispExpr}) * ${strength};
+${vertexStage.preludeText}  float displacement = (${dispExpr}) * ${strength};
   vDisp = displacement;
   vec3 displacedPosition = position + (normal * displacement);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(displacedPosition, 1.0);
@@ -286,9 +292,9 @@ uniform float u_time;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying float vDisp;
-${fragmentStage.noiseChunk}${fragmentStage.preludeText}
+${fragmentStage.noiseChunk}
 void main() {
-  vec3 finalColor = ${colorExpr};
+${fragmentStage.preludeText}  vec3 finalColor = ${colorExpr};
 
   // Fresnel rim light — sells the "premium blob" silhouette
   float rim = pow(1.0 - max(dot(normalize(vNormal), vec3(0.0, 0.0, 1.0)), 0.0), 2.5);

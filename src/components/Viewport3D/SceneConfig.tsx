@@ -19,7 +19,7 @@ export function SceneCanvas({ shaders }: SceneCanvasProps) {
   const caOffset = useMemo(() => new THREE.Vector2(0.0012, 0.0012), []);
 
   return (
-    <Canvas dpr={[1, 2]} camera={{ position: [0, 0, 5], fov: 45 }} gl={{ antialias: true }}>
+    <Canvas dpr={[1, 2]} camera={{ position: [0, 0, 6], fov: 42 }} gl={{ antialias: true }}>
       <color attach="background" args={['#0a0a0c']} />
       <fog attach="fog" args={['#0a0a0c', 7, 13]} />
       <ambientLight intensity={0.4} />
@@ -37,11 +37,11 @@ export function SceneCanvas({ shaders }: SceneCanvasProps) {
 
       <EffectComposer>
         <Bloom
-          luminanceThreshold={0.15}
-          luminanceSmoothing={0.85}
-          intensity={1.35}
+          luminanceThreshold={0.45}
+          luminanceSmoothing={0.7}
+          intensity={0.7}
           mipmapBlur
-          radius={0.75}
+          radius={0.6}
         />
         <ChromaticAberration offset={caOffset} />
         <Vignette eskil={false} offset={0.22} darkness={0.82} />

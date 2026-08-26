@@ -370,6 +370,35 @@ body {
 
 /* ------------------------ react flow overrides --------------------- */
 
+/* Our node type ids ("output" in particular) collide with React Flow's
+   built-in node types, whose base stylesheet paints a white card behind
+   our custom cards. Strip the library chrome — .sf-node owns all visuals. */
+.react-flow__node,
+.react-flow__node-time,
+.react-flow__node-math,
+.react-flow__node-noise,
+.react-flow__node-color,
+.react-flow__node-output {
+  background: transparent;
+  border: none;
+  border-radius: 11px;
+  padding: 0;
+  width: auto;
+  font-size: inherit;
+  text-align: left;
+  color: inherit;
+  box-shadow: none;
+}
+
+.react-flow__node.selected,
+.react-flow__node:focus,
+.react-flow__node:focus-visible {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+}
+
 .react-flow__handle {
   width: 10px;
   height: 10px;
