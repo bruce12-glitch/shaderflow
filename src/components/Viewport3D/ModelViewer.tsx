@@ -38,7 +38,7 @@ export function ModelViewer({ vertexCode, fragmentCode }: ModelViewerProps) {
   return (
     <mesh ref={meshRef} castShadow receiveShadow>
       {/* Heavy subdivision = smooth liquid deformation under vertex displacement */}
-      <icosahedronGeometry args={[1.6, 64]} />
+      <icosahedronGeometry args={[1.25, 64]} />
       <shaderMaterial
         ref={materialRef}
         key={`${vertexCode}\u0000${fragmentCode}`}
