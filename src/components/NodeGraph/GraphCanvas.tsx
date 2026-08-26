@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -40,10 +40,24 @@ export function GraphCanvas({ initialNodes, initialEdges, onCompile }: GraphCanv
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialEdges);
   const wrapper = useRef<HTMLDivElement>(null);
 
-  // Graph state → compiler → viewport. Fires on every node/edge mutation.
+  /**
+   * Graph state → compiler → viewport, but only when it MATTERS.
+   * The signature ignores node x/y, so dragging cards around the canvas
+   * never re-compiles or re-renders the 3D scene — a huge smoothness win.
+   */
+  const graphSignature = useMemo(
+    () =>
+      JSON.stringify([
+        nodes.map((n) => [n.id, n.data]),
+        edges.map((e) => [e.source, e.sourceHandle, e.target, e.targetHandle]),
+      ]),
+    [nodes, edges],
+  );
+
   useEffect(() => {
     onCompile(compileGraphToGLSL(nodes, edges));
-  }, [nodes, edges, onCompile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphSignature, onCompile]);
 
   const updateNodeData = useCallback(
     (id: string, patch: Partial<ShaderNodeData>) => {

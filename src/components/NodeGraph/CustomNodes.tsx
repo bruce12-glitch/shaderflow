@@ -27,6 +27,38 @@ function PortLabel({ children }: { children: string }) {
   return <span className="sf-port-label">{children}</span>;
 }
 
+/**
+ * Range input whose track fills up to the thumb (via the --fill custom
+ * property consumed in CSS) — reads as a proper mini fader, not a bare
+ * browser control.
+ */
+function Slider({
+  min,
+  max,
+  step,
+  value,
+  onChange,
+}: {
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const fill = ((value - min) / (max - min)) * 100;
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      style={{ '--fill': fill } as CSSProperties}
+      onChange={(e) => onChange(Number(e.target.value))}
+    />
+  );
+}
+
 function fmt(v: number | undefined, fallback: number): string {
   return Number.isFinite(v) ? (v as number).toFixed(2).replace(/\.?0+$/, '') : String(fallback);
 }
@@ -121,25 +153,23 @@ export function NoiseNode({ id, data }: NodeProps<ShaderFlowNode>) {
       <Handle type="source" position={Position.Right} id="out" />
       <div className="sf-row">
         <PortLabel>SCALE</PortLabel>
-        <input
-          type="range"
+        <Slider
           min={0.5}
           max={6}
           step={0.1}
           value={data.scale ?? 2}
-          onChange={(e) => update(id, { scale: Number(e.target.value) })}
+          onChange={(v) => update(id, { scale: v })}
         />
         <code>{fmt(data.scale, 2)}</code>
       </div>
       <div className="sf-row">
         <PortLabel>SPEED</PortLabel>
-        <input
-          type="range"
+        <Slider
           min={0}
           max={3}
           step={0.1}
           value={data.speed ?? 1}
-          onChange={(e) => update(id, { speed: Number(e.target.value) })}
+          onChange={(v) => update(id, { speed: v })}
         />
         <code>{fmt(data.speed, 1)}</code>
       </div>
@@ -183,13 +213,12 @@ export function OutputNode({ id, data }: NodeProps<ShaderFlowNode>) {
       </div>
       <div className="sf-row">
         <PortLabel>STRENGTH</PortLabel>
-        <input
-          type="range"
+        <Slider
           min={0}
           max={1.2}
           step={0.05}
           value={data.strength ?? 0.35}
-          onChange={(e) => update(id, { strength: Number(e.target.value) })}
+          onChange={(v) => update(id, { strength: v })}
         />
         <code>{fmt(data.strength, 0.35)}</code>
       </div>

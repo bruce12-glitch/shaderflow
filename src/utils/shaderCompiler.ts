@@ -10,11 +10,21 @@ import type { ShaderFlowNode } from '../types/graph';
 /*  GLSL variable declaration into that stage's prelude, and returns   */
 /*  the variable name + GLSL type so downstream nodes can coerce       */
 /*  (float ↔ vec3) at the consumption site.                            */
+/*                                                                     */
+/*  Tunable node parameters (noise scale, colours, strength …) are     */
+/*  emitted as *uniforms* rather than baked constants, so dragging a   */
+/*  slider only uploads a new uniform value — the GLSL text stays      */
+/*  byte-identical and the GPU program is never rebuilt. Only          */
+/*  topology changes (wiring, adding ops) trigger a recompile.         */
 /* ------------------------------------------------------------------ */
+
+export type UniformValue = number | [number, number, number];
 
 export interface CompiledShaders {
   vertexShader: string;
   fragmentShader: string;
+  /** Current values for every graph-driven uniform (excludes u_time). */
+  uniforms: Record<string, UniformValue>;
 }
 
 type Stage = 'vertex' | 'fragment';
@@ -97,26 +107,16 @@ const DEFAULT_FRAGMENT = `void main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
 
 const sanitizeId = (id: string): string => id.replace(/[^a-zA-Z0-9]/g, '_');
 
-/** Compact float literal: 2.5000 → "2.5", 0 → "0". */
-function f(n: number): string {
-  if (!Number.isFinite(n)) return '0';
-  const s = n.toFixed(4).replace(/\.?0+$/, '');
-  return s === '' || s === '-' ? '0' : s;
-}
-
 function clampNum(v: number | undefined, min: number, max: number, fallback: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
   return Math.min(max, Math.max(min, v));
 }
 
-function hexToVec3(hex: string | undefined): Expr {
+function hexToRgb(hex: string | undefined): [number, number, number] {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex ?? '');
-  if (!match) return hexToVec3('#8b5cf6');
+  if (!match) return hexToRgb('#8b5cf6');
   const int = parseInt(match[1], 16);
-  const r = ((int >> 16) & 255) / 255;
-  const g = ((int >> 8) & 255) / 255;
-  const b = (int & 255) / 255;
-  return { code: `vec3(${f(r)}, ${f(g)}, ${f(b)})`, type: 'vec3' };
+  return [((int >> 16) & 255) / 255, ((int >> 8) & 255) / 255, (int & 255) / 255];
 }
 
 /** Coerce an expression to the type the consumer expects. */
@@ -135,6 +135,8 @@ class StageCompiler {
   private readonly incoming = new Map<string, Edge>();
   private readonly cache = new Map<string, Expr>();
   private readonly prelude: string[] = [];
+  private readonly uniformDecls: string[] = [];
+  readonly uniforms: Record<string, UniformValue> = {};
   private usedNoise = false;
   private readonly stage: Stage;
 
@@ -153,8 +155,21 @@ class StageCompiler {
     return this.inputOf(nodeId, handle, new Set());
   }
 
+  /** Declare a graph-driven uniform, remembering its current value. */
+  uniform(name: string, type: GLSLType, value: UniformValue): string {
+    if (!(name in this.uniforms)) {
+      this.uniformDecls.push(`uniform ${type} ${name};`);
+      this.uniforms[name] = value;
+    }
+    return name;
+  }
+
   get noiseChunk(): string {
     return this.usedNoise ? `\n${SIMPLEX_NOISE_CHUNK}\n` : '';
+  }
+
+  get uniformText(): string {
+    return this.uniformDecls.length ? `${this.uniformDecls.join('\n')}\n` : '';
   }
 
   /**
@@ -188,6 +203,7 @@ class StageCompiler {
     if (cached) return cached;
 
     visiting.add(sourceId);
+    const sid = sanitizeId(sourceId);
     let result: Expr | null;
 
     switch (node.data.type) {
@@ -197,21 +213,22 @@ class StageCompiler {
       }
 
       case 'color': {
-        result = hexToVec3(node.data.value);
+        const name = this.uniform(`u_${sid}_rgb`, 'vec3', hexToRgb(node.data.value));
+        result = { code: name, type: 'vec3' };
         break;
       }
 
       case 'noise': {
         this.usedNoise = true;
-        const scale = f(clampNum(node.data.scale, 0.1, 8, 2));
-        const speed = f(clampNum(node.data.speed, 0, 5, 1));
+        const scl = this.uniform(`u_${sid}_scl`, 'float', clampNum(node.data.scale, 0.1, 8, 2));
+        const spd = this.uniform(`u_${sid}_spd`, 'float', clampNum(node.data.speed, 0, 5, 1));
         // Vertex stage samples object-space position; fragment stage has no
         // position attribute, so it samples UV space instead.
         const coord =
           this.stage === 'vertex'
-            ? `position.xyz * ${scale} + vec3(u_time * ${speed})`
-            : `vec3(vUv * ${scale}, u_time * ${speed} * 0.35)`;
-        const name = `n_${sanitizeId(sourceId)}`;
+            ? `position.xyz * ${scl} + vec3(u_time * ${spd})`
+            : `vec3(vUv * ${scl}, u_time * ${spd} * 0.35)`;
+        const name = `n_${sid}`;
         this.prelude.push(`float ${name} = snoise(${coord});`);
         result = { code: name, type: 'float' };
         break;
@@ -219,15 +236,35 @@ class StageCompiler {
 
       case 'math': {
         const op = node.data.operation ?? 'sin';
-        const a = this.constOr(this.inputOf(sourceId, 'a', visiting), node.data.paramA ?? 1);
+        const wiredA = this.inputOf(sourceId, 'a', visiting);
+        const a =
+          wiredA ??
+          ({
+            code: this.uniform(
+              `u_${sid}_a`,
+              'float',
+              clampNum(node.data.paramA, -100, 100, 1),
+            ),
+            type: 'float',
+          } as Expr);
         let rhs: string;
         if (op === 'sin') rhs = `sin(${a.code})`;
         else if (op === 'cos') rhs = `cos(${a.code})`;
         else {
-          const b = this.constOr(this.inputOf(sourceId, 'b', visiting), node.data.paramB ?? 1);
+          const wiredB = this.inputOf(sourceId, 'b', visiting);
+          const b =
+            wiredB ??
+            ({
+              code: this.uniform(
+                `u_${sid}_b`,
+                'float',
+                clampNum(node.data.paramB, -100, 100, 1),
+              ),
+              type: 'float',
+            } as Expr);
           rhs = op === 'add' ? `(${a.code} + ${b.code})` : `(${a.code} * ${b.code})`;
         }
-        const name = `m_${sanitizeId(sourceId)}`;
+        const name = `m_${sid}`;
         this.prelude.push(`float ${name} = ${rhs};`);
         result = { code: name, type: 'float' };
         break;
@@ -241,38 +278,40 @@ class StageCompiler {
     if (result) this.cache.set(sourceId, result);
     return result;
   }
-
-  private constOr(expr: Expr | null, fallback: number): Expr {
-    return expr ?? { code: f(fallback), type: 'float' };
-  }
 }
 
 /* ------------------------------ public API ------------------------- */
 
 /**
  * Compiles the interactive React Flow graph into raw GLSL strings ready
- * for a THREE.ShaderMaterial. Recompiles are cheap (<1ms); the material
- * remounts on the GPU instantly via its `key`.
+ * for a THREE.ShaderMaterial, plus the current uniform values. Recompiles
+ * are cheap (<1ms) — and because parameters live in uniforms, the GLSL
+ * text only changes when the graph topology changes, so slider drags
+ * never rebuild the GPU program.
  */
 export function compileGraphToGLSL(nodes: Node[], edges: Edge[]): CompiledShaders {
   const flowNodes = nodes as ShaderFlowNode[];
   const output = flowNodes.find((n) => n.data?.type === 'output');
   if (!output) {
-    return { vertexShader: DEFAULT_VERTEX, fragmentShader: DEFAULT_FRAGMENT };
+    return { vertexShader: DEFAULT_VERTEX, fragmentShader: DEFAULT_FRAGMENT, uniforms: {} };
   }
 
   /* --- vertex stage: displacement input drives vertex morphing --- */
   const vertexStage = new StageCompiler(flowNodes, edges, 'vertex');
   const dispRoot = vertexStage.root(output.id, 'displacement');
   const dispExpr = dispRoot ? coerce(dispRoot, 'float').code : '0.12 * sin(u_time * 1.4)';
-  const strength = f(clampNum(output.data.strength, 0, 1.5, 0.35));
+  const strength = vertexStage.uniform(
+    `u_${sanitizeId(output.id)}_str`,
+    'float',
+    clampNum(output.data.strength, 0, 1.5, 0.35),
+  );
 
   const vertexShader = `// Generated dynamically by ShaderFlow
 uniform float u_time;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying float vDisp;
-${vertexStage.noiseChunk}
+${vertexStage.uniformText}${vertexStage.noiseChunk}
 void main() {
   vUv = uv;
   vNormal = normalize(normalMatrix * normal);
@@ -292,7 +331,7 @@ uniform float u_time;
 varying vec2 vUv;
 varying vec3 vNormal;
 varying float vDisp;
-${fragmentStage.noiseChunk}
+${fragmentStage.uniformText}${fragmentStage.noiseChunk}
 void main() {
 ${fragmentStage.preludeText}  vec3 finalColor = ${colorExpr};
 
@@ -306,9 +345,13 @@ ${fragmentStage.preludeText}  vec3 finalColor = ${colorExpr};
   gl_FragColor = vec4(finalColor, 1.0);
 }`;
 
-  return { vertexShader, fragmentShader };
+  return {
+    vertexShader,
+    fragmentShader,
+    uniforms: { ...vertexStage.uniforms, ...fragmentStage.uniforms },
+  };
 }
 
 export function defaultShaders(): CompiledShaders {
-  return { vertexShader: DEFAULT_VERTEX, fragmentShader: DEFAULT_FRAGMENT };
+  return { vertexShader: DEFAULT_VERTEX, fragmentShader: DEFAULT_FRAGMENT, uniforms: {} };
 }
