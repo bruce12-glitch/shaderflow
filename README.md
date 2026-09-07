@@ -112,14 +112,3 @@ tests/
   cycles break to each node's constant fallback rather than hanging.
 - **Deterministic emission** — declarations land in dependency order, before
   `main()`, deduplicated across branches.
-
-## Roadmap
-
-- [ ] Mix / Fresnel / UV gradient nodes
-- [ ] Save & load graph presets (localStorage + shareable URLs)
-- [ ] "Export .glsl" button for the generated shaders
-- [ ] Screenshot capture of the viewport
-
-## License
-
-[MIT](LICENSE) © Bruce
