@@ -12,7 +12,6 @@ into raw GLSL in real time and streams it straight to the GPU.
 ![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-r185-white?logo=threedotjs&logoColor=white)
 ![GLSL](https://img.shields.io/badge/GLSL-ES%203.0-9B1FBF)
-![License](https://img.shields.io/badge/License-MIT-green)
 
 **[Launch Live Demo →](https://bruce12-glitch.github.io/shaderflow/)**
 
